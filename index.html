@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Space Invaders — JS (Invader Bullets)</title>
+<style>
+  *{box-sizing:border-box} html,body{height:100%;margin:0}
+  body{display:grid;place-items:center;background:radial-gradient(1100px 700px at 50% -10%,#0b1b3a,#050914 60%,#02040a);
+       color:#e6eefc;font-family:system-ui,-apple-system,Segoe UI,Roboto,Ubuntu,Cantarell,Arial}
+  .frame{width:min(96vw,1000px);padding:18px;border-radius:16px;
+         background:linear-gradient(180deg,rgba(255,255,255,.06),rgba(255,255,255,.03));
+         border:1px solid rgba(255,255,255,.12);box-shadow:0 20px 60px rgba(0,0,0,.45)}
+  header{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin-bottom:10px}
+  .title{display:flex;align-items:center;gap:10px}
+  .title h1{margin:0;font-size:clamp(18px,2.4vw,24px)}
+  .hud{display:flex;gap:10px;flex-wrap:wrap;font-weight:700}
+  .pill{padding:6px 10px;border-radius:999px;background:rgba(255,255,255,.08);
+        border:1px solid rgba(255,255,255,.18)}
+  .canvasWrap{position:relative}
+  canvas{width:100%;height:auto;display:block;border-radius:12px;background:linear-gradient(180deg,#0a1430,#071024)}
+  .overlay{position:absolute;inset:0;display:grid;place-items:center}
+  .overlay[hidden]{display:none!important}
+  .card{pointer-events:auto;padding:18px 22px;border-radius:14px;background:rgba(3,9,20,.72);
+        border:1px solid rgba(255,255,255,.14);backdrop-filter:blur(8px);text-align:center}
+  .btn{margin-top:10px;padding:10px 14px;border-radius:10px;font-weight:700;border:none;cursor:pointer;
+       background:linear-gradient(180deg,#5ad1ff,#2aa6ff);color:#00142e}
+  .big{font-size:clamp(36px,8vw,80px);font-weight:900;letter-spacing:.06em}
+  .startPanel{margin-top:14px;padding:16px;border-radius:14px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.14)}
+  .row{display:flex;gap:12px;flex-wrap:wrap;align-items:center}
+  input,select{height:36px;padding:6px 10px;border-radius:8px;border:1px solid rgba(255,255,255,.25);
+               background:rgba(255,255,255,.06);color:#e6eefc}
+  label{font-weight:700}
+</style>
+</head>
+<body>
+  <div class="frame">
+    <header>
+      <div class="title">
+        <span style="display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:8px;background:#14264f;border:1px solid rgba(255,255,255,.18)">★</span>
+        <h1>Space Invaders — JS</h1>
+        <span class="pill" style="font-weight:600;opacity:.9">Arrows/WASD to move • Space to shoot • P to pause</span>
+      </div>
+      <div class="hud">
+        <div class="pill">Score: <span id="score">0</span></div>
+        <div class="pill">Lives: <span id="lives">3</span></div>
+        <div class="pill">Level: <span id="level">1</span></div>
+        <div class="pill">Player: <span id="playerName">—</span></div>
+      </div>
+    </header>
+
+    <div class="canvasWrap">
+      <canvas id="game" width="900" height="520" aria-label="Game canvas"></canvas>
+      <div class="overlay" id="overlay">
+        <div class="card">
+          <h2 id="ovTitle">Space Invaders</h2>
+          <p id="ovText">Press <b>Start</b> or hit <b>Enter</b>.</p>
+          <div class="big" id="count" hidden>3</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="startPanel">
+      <h3 style="margin:0 0 8px">Start Game</h3>
+      <p style="margin:0 0 12px;opacity:.9">Enter your name, choose a difficulty, and press <b>Start</b>. A 3-2-1 countdown will begin. Now includes <b>invader bullets</b> that reduce lives on hit.</p>
+      <div class="row">
+        <label for="nameInput">Name</label>
+        <input id="nameInput" placeholder="e.g., Surendra" />
+        <label for="difficulty">Difficulty</label>
+        <select id="difficulty">
+          <option value="easy">Easy</option>
+          <option value="normal" selected>Normal</option>
+          <option value="hard">Hard</option>
+        </select>
+        <button class="btn" id="startBtn" type="button">Start</button>
+      </div>
+    </div>
+  </div>
+
+<script>
+(function(){
+  const canvas = document.getElementById('game'), ctx = canvas.getContext('2d');
+  const scoreEl = document.getElementById('score'), levelEl = document.getElementById('level'), livesEl = document.getElementById('lives');
+  const playerNameEl = document.getElementById('playerName');
+  const overlay = document.getElementById('overlay'), ovTitle = document.getElementById('ovTitle'), ovText = document.getElementById('ovText'), countEl = document.getElementById('count');
+  const nameInput = document.getElementById('nameInput'), difficulty = document.getElementById('difficulty'), startBtn = document.getElementById('startBtn');
+
+  // Keep name across reloads
+  try{ const saved = localStorage.getItem('si_name'); if(saved) nameInput.value=saved; }catch{}
+  const syncName = () => { playerNameEl.textContent = nameInput.value || 'Player'; try{ localStorage.setItem('si_name', nameInput.value); }catch{} };
+  nameInput.addEventListener('input', syncName); syncName();
+
+  const keys = new Set();
+  const isTyping = () => document.activeElement === nameInput || document.activeElement === difficulty;
+
+  window.addEventListener('keydown', (e)=>{
+    if (isTyping()){
+      if (e.code==='Enter'){ e.preventDefault(); beginCountdown(); }
+      return;
+    }
+    if (['ArrowLeft','ArrowRight','Space','KeyA','KeyD','KeyP','Enter'].includes(e.code)) e.preventDefault();
+    keys.add(e.code);
+    if (e.code==='Enter' && ['menu','paused','win','lose'].includes(game.state)) beginCountdown();
+    if (e.code==='KeyP' && game.state==='playing') togglePause();
+  });
+  window.addEventListener('keyup', (e)=>{ if (isTyping()) return; keys.delete(e.code); });
+  startBtn.addEventListener('click', beginCountdown);
+
+  class Entity{ constructor(x,y,w,h){this.x=x;this.y=y;this.w=w;this.h=h;} get l(){return this.x} get r(){return this.x+this.w} get t(){return this.y} get b(){return this.y+this.h}
+    in(o){return !(this.r<o.l||this.l>o.r||this.b<o.t||this.t>o.b);} }
+  class Player extends Entity{ constructor(){ super((canvas.width-60)/2, canvas.height-70, 60, 20);
+      this.speed=420; this.cool=0; this.fireMs=250; this.rapidMs=0; this.lives=3; this.shield=0; }
+    update(dt){ const L=keys.has('ArrowLeft')||keys.has('KeyA'), R=keys.has('ArrowRight')||keys.has('KeyD');
+      if(L) this.x -= this.speed*dt; if(R) this.x += this.speed*dt;
+      this.x = Math.max(10, Math.min(canvas.width-this.w-10, this.x));
+      this.cool = Math.max(0, this.cool - dt*1000);
+      if(keys.has('Space') && this.cool===0){ shoot(this); this.cool=this.fireMs; }
+      if(this.rapidMs>0){ this.rapidMs -= dt*1000; if(this.rapidMs<=0){ this.fireMs=250; } }
+    }
+    draw(){ ctx.fillStyle='#69f0ff'; ctx.fillRect(this.x,this.y,this.w,this.h); ctx.fillRect(this.x+this.w/2-6,this.y-10,12,10);
+      if(this.shield>0){ ctx.strokeStyle='rgba(100,255,180,.8)'; ctx.lineWidth=2; ctx.strokeRect(this.x-4,this.y-14,this.w+8,this.h+24); } }
+  }
+  class Bullet extends Entity{ constructor(x,y){ super(x,y,4,12); this.vy=-680; } update(dt){ this.y += this.vy*dt; } draw(){ ctx.fillStyle='#ffd54a'; ctx.fillRect(this.x,this.y,this.w,this.h); } out(){return this.y<-20;} }
+  class EnemyBullet extends Entity{ constructor(x,y){ super(x,y,4,12); this.vy=380; } update(dt){ this.y += this.vy*dt; } draw(){ ctx.fillStyle='#ff8aa5'; ctx.fillRect(this.x,this.y,this.w,this.h);} out(){return this.y>canvas.height+20;} }
+  class Invader extends Entity{ constructor(x,y,s){ super(x,y,s,s);} draw(){ ctx.fillStyle='#ff5d8f'; ctx.fillRect(this.x,this.y,this.w,this.h);} }
+  class PowerUp extends Entity{ constructor(x,y,k){ super(x,y,18,18); this.k=k; this.vy=120;} update(dt){ this.y += this.vy*dt; } draw(){ ctx.fillStyle=this.k==='rapid'?'#7cf7ff':'#7cffb3'; ctx.fillRect(this.x,this.y,this.w,this.h);} out(){return this.y>canvas.height+30;} }
+
+  const game = { state:'menu', player:new Player(), bullets:[], enemyBullets:[], inv:[], power:[], score:0, level:1, baseV:50, dir:1, step:22,
+                 enemyTimer:0, enemyInterval:1.2 };
+
+  function applyDifficulty(){
+    const d = difficulty.value;
+    if (d==='easy'){ game.baseV=40; game.step=18; game.player.fireMs=220; game.enemyInterval=1.6; }
+    else if (d==='normal'){ game.baseV=60; game.step=22; game.player.fireMs=200; game.enemyInterval=1.2; }
+    else { game.baseV=85; game.step=26; game.player.fireMs=170; game.enemyInterval=0.85; } // hard
+  }
+
+  function resetLevel(lvl){
+    game.inv.length=0; game.bullets.length=0; game.enemyBullets.length=0; game.power.length=0; game.dir=1; game.enemyTimer=0;
+    const rows = Math.min(7, 3 + Math.floor(lvl/2)), cols = Math.min(14, 7 + lvl), size = 34, gapX=16, gapY=16;
+    const totalW = cols*size + (cols-1)*gapX, startX = (canvas.width-totalW)/2, startY=70;
+    for (let r=0;r<rows;r++) for (let c=0;c<cols;c++) game.inv.push(new Invader(startX+c*(size+gapX), startY+r*(size+gapY), size));
+    levelEl.textContent = String(lvl);
+  }
+
+  function freshGame(){
+    Object.assign(game, { score:0, level:1 });
+    Object.assign(game.player, new Player());
+    applyDifficulty();
+    scoreEl.textContent='0'; livesEl.textContent=String(game.player.lives);
+    resetLevel(game.level);
+  }
+
+  let cdTimer=null;
+  function beginCountdown(){
+    syncName();
+    if (cdTimer){ clearInterval(cdTimer); cdTimer=null; }
+    if (game.state!=='playing' && game.state!=='countdown') freshGame();
+    game.state='countdown'; overlay.hidden=false;
+    ovTitle.textContent='Get Ready'; ovText.innerHTML='Starting in…'; countEl.hidden=false;
+    let left=3; countEl.textContent=String(left);
+    cdTimer=setInterval(()=>{
+      left--;
+      if (left>0){ countEl.textContent=String(left); }
+      else if (left===0){ countEl.textContent='GO!'; }
+      else { clearInterval(cdTimer); cdTimer=null; overlay.hidden=true; countEl.hidden=true; game.state='playing'; }
+    },1000);
+  }
+
+  function togglePause(){
+    if (game.state==='playing'){ game.state='paused'; overlay.hidden=false; ovTitle.textContent='Paused'; ovText.innerHTML='Press <b>Enter</b> to resume.'; countEl.hidden=true; }
+    else if (game.state==='paused'){ overlay.hidden=true; game.state='playing'; }
+  }
+
+  function shoot(p){ game.bullets.push(new Bullet(p.x+p.w/2-2,p.y-12)); }
+  function enemyShoot(){
+    if (game.inv.length===0) return;
+    // Prefer shooters from the bottom-most invaders (harder to dodge)
+    const sorted = [...game.inv].sort((a,b)=>b.y-a.y);
+    const candidates = sorted.slice(0, Math.min(8, sorted.length));
+    const shooter = candidates[Math.floor(Math.random()*candidates.length)];
+    game.enemyBullets.push(new EnemyBullet(shooter.x + shooter.w/2 - 2, shooter.y + shooter.h));
+  }
+  function maybePower(inv){ if (Math.random()<.10) game.power.push(new PowerUp(inv.x+inv.w/2-9, inv.y, Math.random()<.5?'rapid':'shield')); }
+  function applyPower(k){ if (k==='rapid'){ game.player.fireMs=90; game.player.rapidMs=8000; } else { game.player.shield=Math.min(2, game.player.shield+1); } }
+  function damagePlayer(){ if (game.player.shield>0){ game.player.shield--; return; } game.player.lives--; livesEl.textContent=String(game.player.lives);
+    if (game.player.lives<=0){ game.state='lose'; overlay.hidden=false; ovTitle.textContent='You lost 💥'; ovText.innerHTML='Press <b>Enter</b> to play again.'; } }
+
+  // Loop
+  let last=performance.now(); function loop(now){ const dt=Math.min(.033,(now-last)/1000); last=now; update(dt); render(); requestAnimationFrame(loop);} requestAnimationFrame(loop);
+
+  // Stars
+  const starsA = Array.from({length:80},()=>({x:Math.random()*canvas.width,y:Math.random()*canvas.height,s:1+Math.random(),v:10+15*Math.random()}));
+  const starsB = Array.from({length:50},()=>({x:Math.random()*canvas.width,y:Math.random()*canvas.height,s:2+Math.random(),v:20+20*Math.random()}));
+  function drawStars(){ ctx.globalAlpha=.9; ctx.fillStyle='#9fd5ff'; for(const st of starsA){ st.y+=st.v*1/60; if(st.y>canvas.height) st.y=-4; ctx.fillRect(st.x,st.y,st.s,st.s); }
+                         ctx.globalAlpha=.7; ctx.fillStyle='#b3ffa8'; for(const st of starsB){ st.y+=st.v*1/60; if(st.y>canvas.height) st.y=-6; ctx.fillRect(st.x,st.y,st.s,st.s); } ctx.globalAlpha=1; }
+
+  function update(dt){
+    if (game.state!=='playing') return;
+    const p=game.player; p.update(dt);
+
+    // Player bullets
+    for (const b of game.bullets) b.update(dt);
+    game.bullets = game.bullets.filter(b=>!b.out());
+
+    // Enemy bullets
+    for (const eb of game.enemyBullets) eb.update(dt);
+    game.enemyBullets = game.enemyBullets.filter(eb=>!eb.out());
+
+    // Invader swarm movement
+    let left=Infinity,right=-Infinity,bottom=-Infinity,hit=false;
+    const vx = game.baseV*(1+(1 - game.inv.length/50)*.9)*game.dir;
+    for(const inv of game.inv){ inv.x += vx*dt; left=Math.min(left,inv.l); right=Math.max(right,inv.r); bottom=Math.max(bottom,inv.b); }
+    if (left<10 || right>canvas.width-10) hit=true;
+    if (hit){ game.dir*=-1; for (const inv of game.inv) inv.y += game.step; }
+    if (bottom >= p.t-6){ damagePlayer(); for (const inv of game.inv) inv.y -= 40; }
+
+    // Enemy fire timing (scales with level)
+    game.enemyTimer += dt;
+    const levelFactor = Math.max(0.6, 1 - (game.level-1)*0.07); // slightly faster each level
+    const interval = game.enemyInterval * levelFactor;
+    if (game.enemyTimer >= interval){
+      game.enemyTimer = 0;
+      enemyShoot();
+    }
+
+    // Collisions: player bullets vs invaders
+    outer: for (let i=game.bullets.length-1;i>=0;i--){
+      const b=game.bullets[i];
+      for (let j=game.inv.length-1;j>=0;j--){
+        const inv=game.inv[j];
+        if (b.in(inv)){ game.bullets.splice(i,1); game.inv.splice(j,1); game.score+=10; scoreEl.textContent=String(game.score); maybePower(inv); continue outer; }
+      }
+    }
+
+    // Collisions: enemy bullets vs player
+    for (let i=game.enemyBullets.length-1;i>=0;i--){
+      const eb=game.enemyBullets[i];
+      if (eb.in(p)){ game.enemyBullets.splice(i,1); damagePlayer(); }
+    }
+
+    // Power-ups
+    for (let i=game.power.length-1;i>=0;i--){
+      const pu=game.power[i]; pu.update(dt);
+      if (pu.out()){ game.power.splice(i,1); continue; }
+      if (pu.in(p)){ applyPower(pu.k); game.power.splice(i,1); }
+    }
+
+    // Level progression
+    if (game.inv.length===0){
+      if (game.level>=6){ game.state='win'; overlay.hidden=false; ovTitle.textContent='You Win! 🏆'; ovText.innerHTML='Press <b>Enter</b> to play again.'; }
+      else { game.level++; resetLevel(game.level); }
+    }
+  }
+
+  function render(){
+    ctx.clearRect(0,0,canvas.width,canvas.height);
+    drawStars();
+    for (const i of game.inv) i.draw();
+    for (const b of game.bullets) b.draw();
+    for (const eb of game.enemyBullets) eb.draw(); // enemy bullets in pink
+    for (const pu of game.power) pu.draw();
+    game.player.draw();
+
+    // name on canvas
+    const n = nameInput.value || 'Player';
+    ctx.font='bold 16px system-ui'; ctx.fillStyle='rgba(230,238,252,.92)'; ctx.textAlign='left';
+    ctx.fillText(n, 12, 22);
+  }
+
+  // Initial UI
+  overlay.hidden = true;
+})();</script>
+</body>
+</html>
